@@ -1,0 +1,193 @@
+name: Build Image Chain
+
+on:
+  workflow_dispatch:
+    inputs:
+      pico_branch:
+        description: 'The branch of pico-image'
+        required: true
+        type: string
+        default: 'dev'
+      skip_pico:
+        description: 'Skip building pico-image'
+        type: boolean
+        default: false
+      core_branch:
+        description: 'The branch of core-image'
+        required: true
+        type: string
+        default: 'dev'
+      skip_core:
+        description: 'Skip building core-image'
+        type: boolean
+        default: false
+      gnome_branch:
+        description: 'The branch of gnome-image'
+        required: true
+        type: string
+        default: 'dev'
+      skip_gnome:
+        description: 'Skip building gnome-image'
+        type: boolean
+        default: false
+
+jobs:
+  build_pico:
+    if: ${{ !inputs.skip_pico }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-26.04
+            arch: amd64
+          - runner: ubuntu-26.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: write
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Lowercase owner
+        run: echo "OWNER_LC=${OWNER,,}" >> $GITHUB_ENV
+        env:
+          OWNER: ${{ github.repository_owner }}
+
+      - uses: actions/checkout@v4
+        with:
+          repository: Vanilla-OS/pico-image
+          ref: ${{ inputs.pico_branch }}
+
+      - uses: vanilla-os/build-gh-action@main
+        with:
+          image: ghcr.io/${{ env.OWNER_LC }}/pico
+
+  merge_pico:
+    needs: build_pico
+    if: ${{ !cancelled() && !inputs.skip_pico && needs.build_pico.result == 'success' }}
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Lowercase owner
+        run: echo "OWNER_LC=${OWNER,,}" >> $GITHUB_ENV
+        env:
+          OWNER: ${{ github.repository_owner }}
+
+      - uses: vanilla-os/merge-gh-action@main
+        with:
+          image: ghcr.io/${{ env.OWNER_LC }}/pico
+
+  build_core:
+    needs: merge_pico
+    if: ${{ !cancelled() && !inputs.skip_core && (needs.merge_pico.result == 'success' || needs.merge_pico.result == 'skipped') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-26.04
+            arch: amd64
+          - runner: ubuntu-26.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: write
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Lowercase owner
+        run: echo "OWNER_LC=${OWNER,,}" >> $GITHUB_ENV
+        env:
+          OWNER: ${{ github.repository_owner }}
+
+      - uses: actions/checkout@v4
+        with:
+          repository: Vanilla-OS/core-image
+          ref: ${{ inputs.core_branch }}
+
+      - uses: vanilla-os/build-gh-action@main
+        with:
+          image: ghcr.io/${{ env.OWNER_LC }}/core
+          base-image: >-
+            ${{ inputs.skip_pico
+                && 'ghcr.io/vanilla-os/pico'
+                || format('ghcr.io/{0}/pico', env.OWNER_LC) }}
+
+  merge_core:
+    needs: build_core
+    if: ${{ !cancelled() && !inputs.skip_core && needs.build_core.result == 'success' }}
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Lowercase owner
+        run: echo "OWNER_LC=${OWNER,,}" >> $GITHUB_ENV
+        env:
+          OWNER: ${{ github.repository_owner }}
+
+      - uses: vanilla-os/merge-gh-action@main
+        with:
+          image: ghcr.io/${{ env.OWNER_LC }}/core
+
+  build_gnome:
+    needs: merge_core
+    if: ${{ !cancelled() && !inputs.skip_gnome && (needs.merge_core.result == 'success' || needs.merge_core.result == 'skipped') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-26.04
+            arch: amd64
+          - runner: ubuntu-26.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: write
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Lowercase owner
+        run: echo "OWNER_LC=${OWNER,,}" >> $GITHUB_ENV
+        env:
+          OWNER: ${{ github.repository_owner }}
+
+      - uses: actions/checkout@v4
+        with:
+          repository: Vanilla-OS/desktop-image
+          ref: ${{ inputs.gnome_branch }}
+
+      - uses: vanilla-os/build-gh-action@main
+        with:
+          image: ghcr.io/${{ env.OWNER_LC }}/gnome
+          base-image: >-
+            ${{ inputs.skip_core
+                && 'ghcr.io/vanilla-os/core'
+                || format('ghcr.io/{0}/core', env.OWNER_LC) }}
+
+  merge_gnome:
+    needs: build_gnome
+    if: ${{ !cancelled() && !inputs.skip_gnome && needs.build_gnome.result == 'success' }}
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Lowercase owner
+        run: echo "OWNER_LC=${OWNER,,}" >> $GITHUB_ENV
+        env:
+          OWNER: ${{ github.repository_owner }}
+
+      - uses: vanilla-os/merge-gh-action@main
+        with:
+          image: ghcr.io/${{ env.OWNER_LC }}/gnome
